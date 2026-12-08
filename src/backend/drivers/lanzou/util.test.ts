@@ -34,6 +34,18 @@ $("#go").click(function(){
 });
 </script></body></html>`
 
+/** 2026-12 改版 /fn 内页：无 domain 变量，接口是相对地址 /ajaxfiles.php，websign 为空串 */
+const FN_PAGE_2026_12 = `<html><body><script>
+var wp_sign = 'UjRSbA4_aDj8IAQA_aV2dUaFI';
+var ajaxdata = 'Pweb';
+$.ajax({
+  type : 'post',
+  url : '/ajaxfiles.php?file=2425169',
+  data : { 'action':'downprocess','websignkey':ajaxdata,'signs':ajaxdata,'sign':wp_sign,'websign':'','kd':kdns,'ves':1 },
+  dataType : 'json'
+});
+</script></body></html>`
+
 interface CapturedPost {
   url: string
   form: URLSearchParams
@@ -98,6 +110,56 @@ test("parseFnPage extracts apifile url and sign form", () => {
     kd: "1",
     ves: "1",
   })
+})
+
+test("parseFnPage supports 2026-12 relative /ajaxfiles.php page", () => {
+  const parsed = parseFnPage(FN_PAGE_2026_12)
+  assert.ok(parsed, "2026-12 形态必须能解析，否则用户侧只会看到「未能识别下载页结构」")
+  assert.equal(parsed!.url, "/ajaxfiles.php?file=2425169")
+  assert.equal(parsed!.fileId, "2425169")
+  assert.deepEqual(parsed!.form, {
+    action: "downprocess",
+    websignkey: "Pweb",
+    signs: "Pweb",
+    sign: "UjRSbA4_aDj8IAQA_aV2dUaFI",
+    websign: "",
+    kd: "1",
+    ves: "1",
+  })
+})
+
+test("parseFnPage still prefers the 2026-10 absolute form when both are present", () => {
+  const both = `${FN_PAGE}${FN_PAGE_2026_12}`
+  const parsed = parseFnPage(both)
+  assert.equal(
+    parsed!.url,
+    "https://apifile.woozooo.com/ajaxfile.php?file=1234567",
+  )
+  assert.equal(parsed!.form.websign, "2")
+})
+
+test("2026-12 /fn structure posts to the share-domain ajaxfiles.php with page Referer", async () => {
+  const { posts, gets } = installFetch(FN_PAGE_2026_12)
+  const file = await newClient().getFilesByShareUrl(
+    SHARE_ID,
+    "",
+    SHARE_PAGE,
+    SHARE_DOMAIN,
+  )
+
+  assert.deepEqual(gets, [`${SHARE_DOMAIN}/fn?abcd1234`])
+  assert.equal(posts.length, 1)
+  // 相对接口必须拼回分享域，否则会拼成 "https://pan.lanzoui.com/ajaxfiles.php..." 之外的怪地址
+  assert.equal(
+    posts[0].url,
+    `${SHARE_DOMAIN}/ajaxfiles.php?file=2425169`,
+  )
+  assert.equal(posts[0].form.get("sign"), "UjRSbA4_aDj8IAQA_aV2dUaFI")
+  assert.equal(posts[0].form.get("websign"), "")
+  assert.equal(posts[0].form.get("kd"), "1")
+  // 同源 AJAX 缺 Referer 会被 WAF 拒，必须带内页地址
+  assert.equal(posts[0].headers["Referer"], `${SHARE_DOMAIN}/fn?abcd1234`)
+  assert.equal(file.url, "https://cdn.example.com/real.zip")
 })
 
 test("parseFnPage returns null for legacy page", () => {
